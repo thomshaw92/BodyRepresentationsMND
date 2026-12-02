@@ -177,6 +177,10 @@ def _smooth_labels(data, faces, n_iter=3, fill_threshold=0.5, n_ring=1):
         If ``data`` contains non-integer values (NaNs are allowed).
     """
     keys = _label_keys(data).ravel()
+    if keys.size == 0 or keys.max() == 0:
+        # Nothing labelled (e.g. a hemisphere without any labels): there
+        # is nothing to fill or smooth.
+        return keys.astype(np.float64).reshape(np.shape(data))
     n_vertices = len(keys)
     n_labels = keys.max() + 1
     neighbours = _mesh_neighbours(faces, n_vertices, n_ring=n_ring)
