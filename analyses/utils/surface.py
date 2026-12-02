@@ -664,6 +664,52 @@ def transform_surface_to_mni(left_surf, right_surf, xfm_t1w_mni, xfm_fsnative_t1
     return surf_polymesh, meta
 
 
+def combine_hemispheres(left_surf, right_surf, output_path=None):
+    """
+    Combine left and right surface files into one mesh, unchanged.
+
+    For meshes that are only used for display, e.g. fMRIPrep's
+    ``hemi-L/R_inflated.surf.gii``: they have the same vertices as the
+    subject's pial surface, so data projected onto the pial mesh (native
+    or warped to MNI by :func:`transform_surface_to_mni`) can be plotted
+    on them. Inflated surfaces have no anatomical coordinates and must
+    not be warped.
+
+    Parameters
+    ----------
+    left_surf, right_surf : path-like
+        Surface GIFTI files of the left and right hemisphere.
+    output_path : path-like, optional
+        Path at which to save the mesh. nilearn writes one file per
+        hemisphere (``_hemi-L``/``_hemi-R``); the sidecar is written
+        next to ``output_path``. Not saved if not given.
+
+    Returns
+    -------
+    surf_polymesh : nilearn.surface.PolyMesh
+        The combined mesh.
+    meta : dict
+        Sidecar of the mesh.
+    """
+    surf_polymesh = nilearn.surface.PolyMesh(left=os.fspath(left_surf), right=os.fspath(right_surf))
+
+    meta = provenance.record_step(
+        'surface.combine_hemispheres',
+        inputs={
+            'left_surf': provenance.describe(left_surf),
+            'right_surf': provenance.describe(right_surf),
+        },
+        output_path=output_path
+    )
+
+    if output_path:
+        os.makedirs(Path(output_path).parent, exist_ok=True)
+        surf_polymesh.to_filename(output_path)
+        io_utils.save_sidecar(output_path, meta)
+
+    return surf_polymesh, meta
+
+
 def load_polymesh(path):
     """
     Load a mesh saved with ``PolyMesh.to_filename`` (e.g. by

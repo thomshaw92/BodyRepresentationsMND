@@ -72,6 +72,9 @@ inputs:
   sphere_right: "fmriprep/output/{sub}/{ses}/anat/{sub}_{ses}_hemi-R_space-fsaverage_desc-reg_sphere.surf.gii"
   midthickness_left: "fmriprep/output/{sub}/{ses}/anat/{sub}_{ses}_hemi-L_midthickness.surf.gii"
   midthickness_right: "fmriprep/output/{sub}/{ses}/anat/{sub}_{ses}_hemi-R_midthickness.surf.gii"
+  # Native inflated surfaces; same vertices as pial, used for display only.
+  inflated_left: "fmriprep/output/{sub}/{ses}/anat/{sub}_{ses}_hemi-L_inflated.surf.gii"
+  inflated_right: "fmriprep/output/{sub}/{ses}/anat/{sub}_{ses}_hemi-R_inflated.surf.gii"
   # Native sulcal depth; fits the MNI meshes too (same vertices).
   sulc_left: "fmriprep/output/{sub}/{ses}/anat/{sub}_{ses}_hemi-L_sulc.shape.gii"
   sulc_right: "fmriprep/output/{sub}/{ses}/anat/{sub}_{ses}_hemi-R_sulc.shape.gii"
@@ -162,6 +165,14 @@ steps:
     inputs: {left_surf: white_left, right_surf: white_right, xfm_t1w_mni: xfm_mni_to_t1w}
     output: white
 
+  # Not warped: an inflated surface has no anatomical coordinates. It
+  # shares the pial vertices, so the projection (made on the MNI pial
+  # mesh) and the native sulcal depth fit it. Kept in memory.
+  - name: native_inflated
+    function: surface.combine_hemispheres
+    inputs: {left_surf: inflated_left, right_surf: inflated_right}
+    output: inflated_mesh
+
   # Saved by io_utils.save_surface as <name>_{mesh,data}_hemi-{L,R}.gii
   # plus a sidecar.
   - name: projection
@@ -199,29 +210,60 @@ steps:
     function: plotting.make_plot
     inputs: {surf: projected, mesh: pial, left_bg_map: sulc_left, right_bg_map: sulc_right}
     params: {<<: *label_plot, engine: matplotlib, hemi: both, view: dorsal, avg_method: median}
-    save: "wta/output/{sub}/{ses}/{sub}_{ses}_task-bodyloc_run-1_space-MNI152NLin2009cAsym_desc-inverted_projected_plot.png"
+    save: "wta/output/{sub}/{ses}/{sub}_{ses}_task-bodyloc_run-1_space-MNI152NLin2009cAsym_desc-inverted_projected_pial_plot.png"
+
+  - name: plot_mni_inflated
+    function: plotting.make_plot
+    inputs: {surf: projected, mesh: inflated_mesh, left_bg_map: sulc_left, right_bg_map: sulc_right}
+    params: {<<: *label_plot, engine: matplotlib, hemi: both, view: dorsal, avg_method: median}
+    save: "wta/output/{sub}/{ses}/{sub}_{ses}_task-bodyloc_run-1_space-MNI152NLin2009cAsym_desc-inverted_projected_inflated_plot.png"
 
   - name: plot_fsaverage
     function: plotting.make_plot
     inputs: {surf: fsaverage_labels}
     params: {<<: *label_plot, engine: matplotlib, standard_surface: *fsaverage, mesh: pial,
              hemi: both, view: dorsal, avg_method: median}
-    save: "wta/output/{sub}/{ses}/{sub}_{ses}_task-bodyloc_run-1_space-fsaverage_desc-inverted_projected_plot.png"
+    save: "wta/output/{sub}/{ses}/{sub}_{ses}_task-bodyloc_run-1_space-fsaverage_desc-inverted_projected_pial_plot.png"
+
+  - name: plot_fsaverage_inflated
+    function: plotting.make_plot
+    inputs: {surf: fsaverage_labels}
+    params: {<<: *label_plot, engine: matplotlib, standard_surface: *fsaverage, mesh: inflated,
+             hemi: both, view: dorsal, avg_method: median}
+    save: "wta/output/{sub}/{ses}/{sub}_{ses}_task-bodyloc_run-1_space-fsaverage_desc-inverted_projected_inflated_plot.png"
 
   - name: views_mni
     function: plotting.plot_lateral_medial
     inputs: {surf: projected, mesh: pial, left_bg_map: sulc_left, right_bg_map: sulc_right}
     params: {colors: *colors, avg_method: median, reverse_colorbar: true}
-    save: "wta/output/{sub}/{ses}/{sub}_{ses}_task-bodyloc_run-1_space-MNI152NLin2009cAsym_desc-inverted_projected_views_plot.png"
+    save: "wta/output/{sub}/{ses}/{sub}_{ses}_task-bodyloc_run-1_space-MNI152NLin2009cAsym_desc-inverted_projected_views_pial_plot.png"
+
+  - name: views_mni_inflated
+    function: plotting.plot_lateral_medial
+    inputs: {surf: projected, mesh: inflated_mesh, left_bg_map: sulc_left, right_bg_map: sulc_right}
+    params: {colors: *colors, avg_method: median, reverse_colorbar: true}
+    save: "wta/output/{sub}/{ses}/{sub}_{ses}_task-bodyloc_run-1_space-MNI152NLin2009cAsym_desc-inverted_projected_views_inflated_plot.png"
 
   - name: views_fsaverage
     function: plotting.plot_lateral_medial
     inputs: {surf: fsaverage_labels}
     params: {colors: *colors, standard_surface: *fsaverage, mesh: pial, avg_method: median, reverse_colorbar: true}
-    save: "wta/output/{sub}/{ses}/{sub}_{ses}_task-bodyloc_run-1_space-fsaverage_desc-inverted_projected_views_plot.png"
+    save: "wta/output/{sub}/{ses}/{sub}_{ses}_task-bodyloc_run-1_space-fsaverage_desc-inverted_projected_views_pial_plot.png"
+
+  - name: views_fsaverage_inflated
+    function: plotting.plot_lateral_medial
+    inputs: {surf: fsaverage_labels}
+    params: {colors: *colors, standard_surface: *fsaverage, mesh: inflated, avg_method: median, reverse_colorbar: true}
+    save: "wta/output/{sub}/{ses}/{sub}_{ses}_task-bodyloc_run-1_space-fsaverage_desc-inverted_projected_views_inflated_plot.png"
 
   - name: html
     function: plotting.make_html
     inputs: {surf: fsaverage_labels}
     params: {<<: *label_plot, standard_surface: *fsaverage, mesh: pial, hemi: both}
-    save: "wta/output/{sub}/{ses}/{sub}_{ses}_task-bodyloc_run-1_space-fsaverage_desc-inverted_projected_interactive.html"
+    save: "wta/output/{sub}/{ses}/{sub}_{ses}_task-bodyloc_run-1_space-fsaverage_desc-inverted_projected_pial_interactive.html"
+
+  - name: html_inflated
+    function: plotting.make_html
+    inputs: {surf: fsaverage_labels}
+    params: {<<: *label_plot, standard_surface: *fsaverage, mesh: inflated, hemi: both}
+    save: "wta/output/{sub}/{ses}/{sub}_{ses}_task-bodyloc_run-1_space-fsaverage_desc-inverted_projected_inflated_interactive.html"

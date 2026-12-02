@@ -241,7 +241,8 @@ def run(config, sub, ses, base_dir=None, rerun=False, cache_root=None, worker='c
         Subject and session, filling ``{sub}``/``{ses}`` in paths.
     base_dir : path-like, optional
         Folder that paths are relative to. Defaults to ``base_dir`` in
-        the config.
+        the config; one of the two must be set (the config may leave it
+        ``null``, e.g. to keep the data location out of the repo).
     rerun : bool, optional
         Rerun every step, ignoring the cache. Default is ``False``.
     cache_root : path-like, optional
@@ -257,7 +258,13 @@ def run(config, sub, ses, base_dir=None, rerun=False, cache_root=None, worker='c
         Pydra's result of the workflow.
     """
     validate_config(config)
-    base_dir = Path(base_dir or config['base_dir'])
+    base_dir = base_dir or config.get('base_dir')
+    if not base_dir:
+        raise ValueError('No base directory: set `base_dir` in the config or pass --base-dir.')
+    if base_dir == 'None':
+        # YAML reads `None` as text; only `null` (or `~`) means no value.
+        raise ValueError('`base_dir` is the text "None"; write `base_dir: null` and pass --base-dir.')
+    base_dir = Path(base_dir)
     # Workers forked from this process inherit this.
     provenance.add_run_info(config=config, sub=sub, ses=ses)
     cache_root = Path(cache_root or base_dir / 'pydra_cache')
