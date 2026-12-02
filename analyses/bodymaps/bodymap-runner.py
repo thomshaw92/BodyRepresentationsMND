@@ -20,13 +20,14 @@ unchanged, and reruns a step and everything after it otherwise. Use
 ``--rerun`` to ignore the cache, e.g. after deleting outputs.
 
 Usage:
-    python bodymap-runner.py --sub sub-118 --ses ses-03 \
+    python bodymap-runner.py --sub sub-01 --ses ses-01 \
         [--config config.yaml] [--base-dir DIR] [--rerun]
 """
 import argparse
 import functools
 import importlib
 import inspect
+import os
 import sys
 import typing as ty
 from pathlib import Path
@@ -243,6 +244,7 @@ def run(config, sub, ses, base_dir=None, rerun=False, cache_root=None, worker='c
         Folder that paths are relative to. Defaults to ``base_dir`` in
         the config; one of the two must be set (the config may leave it
         ``null``, e.g. to keep the data location out of the repo).
+        Environment variables (e.g. ``${USER}``) and ``~`` are expanded.
     rerun : bool, optional
         Rerun every step, ignoring the cache. Default is ``False``.
     cache_root : path-like, optional
@@ -264,7 +266,11 @@ def run(config, sub, ses, base_dir=None, rerun=False, cache_root=None, worker='c
     if base_dir == 'None':
         # YAML reads `None` as text; only `null` (or `~`) means no value.
         raise ValueError('`base_dir` is the text "None"; write `base_dir: null` and pass --base-dir.')
-    base_dir = Path(base_dir)
+    # Expand environment variables (e.g. ${USER}) and `~`.
+    expanded = os.path.expanduser(os.path.expandvars(str(base_dir)))
+    if '$' in expanded:
+        raise ValueError(f'`base_dir` has an unset environment variable: {expanded}')
+    base_dir = Path(expanded)
     # Workers forked from this process inherit this.
     provenance.add_run_info(config=config, sub=sub, ses=ses)
     cache_root = Path(cache_root or base_dir / 'pydra_cache')

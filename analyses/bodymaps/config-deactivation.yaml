@@ -20,9 +20,10 @@
 #   save:      optional path; without it the result stays in memory.
 #
 # Paths are relative to base_dir (the derivatives folder) and can use
-# {sub} and {ses}.
+# {sub} and {ses}. base_dir can use environment variables such as ${USER}
+# and is overridden by --base-dir.
 
-base_dir: /home/uqmtoth/data/BODYMAP-Q8904/data/mri/derivatives
+base_dir:  null  # Can use /home/${USER}/path/to/data
 
 # Shared values, reused below with YAML anchors (&name ... *name).
 shared:
@@ -105,8 +106,8 @@ steps:
   # Kept in memory; add `save:` to keep the thresholded maps.
   - name: thresholding
     function: volume.threshold_images
-    inputs: {img: z_inverted, mask_img: brain_mask}
-    params: {top_percent: 10, thresh_val: 999}
+    inputs: {img: z_inverted, thresh_img: p_corrected, mask_img: brain_mask}
+    params: {alpha: 0.05, thresh_val: 999}
     output: thresholded
 
   # Kept in memory; add `save:` to keep the per-contrast ROI maps.

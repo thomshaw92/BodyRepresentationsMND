@@ -12,9 +12,10 @@
 #   save:      optional path; without it the result stays in memory.
 #
 # Paths are relative to base_dir (the derivatives folder) and can use
-# {sub} and {ses}.
+# {sub} and {ses}. base_dir can use environment variables such as ${USER}
+# and is overridden by --base-dir.
 
-base_dir: /home/uqmtoth/data/BODYMAP-Q8904/data/mri/derivatives
+base_dir: null  # Can use /home/${USER}/path/to/data
 
 # Shared values, reused below with YAML anchors (&name ... *name).
 shared:
