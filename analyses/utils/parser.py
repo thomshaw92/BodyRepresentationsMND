@@ -349,12 +349,12 @@ class AggregateData:
         # Rename None to 'index' (which is its default name when doing
         # 'reset_index()').
         idx = self._data.index.names
-        idx = ['index' for n in idx if n is None]
+        idx = [n if n is not None else 'index' for n in idx]
 
-        before = len(self._data.shape[0])
+        before = self._data.shape[0]
         first_sessions = self._data.reset_index().groupby('MND.ID')['MND.IMAGING.session'].min()
         filtered_df = self._data.reset_index().merge(first_sessions, on=['MND.ID', 'MND.IMAGING.session']).set_index(idx)
-        after = len(filtered_df.shape[0])
+        after = filtered_df.shape[0]
 
         if inplace:
             self._data = filtered_df
@@ -429,8 +429,14 @@ class AggregateData:
         alternative="two-sided",
         paired=False,
         ci_level=0.95,
+        subject_col="MND.ID",
     ):
-        """Perform a t-test between two groups defined by 'group_col' on 'value_col'."""
+        """Perform a t-test between two groups defined by 'group_col' on 'value_col'.
+
+        For paired tests, observations are matched across groups on
+        'subject_col' (an index level or a column), and subjects missing
+        a value in either group are dropped.
+        """
         if test not in TESTS:
             raise ValueError(f"Unsupported test type '{test}'. Supported tests are: {list(TESTS.keys())}.")
         test_obj = TESTS[test]['paired' if paired else 'independent']
@@ -447,7 +453,7 @@ class AggregateData:
         # Get data for each group.
         groupby_obj = self._data.groupby(group_col)
         group_data = {
-            gr: self._data.loc[gr_idx][value_col]
+            gr: self._data.loc[gr_idx]
             for gr, gr_idx in groupby_obj.groups.items()
         }
 
@@ -463,8 +469,13 @@ class AggregateData:
             m_diffs = []
 
             for g1, g2 in combos:
-                group1 = group_data[g1][val].dropna()
-                group2 = group_data[g2][val].dropna()
+                if paired:
+                    group1, group2 = self._paired_values(
+                        group_data[g1], group_data[g2], val, subject_col
+                    )
+                else:
+                    group1 = group_data[g1][val].dropna()
+                    group2 = group_data[g2][val].dropna()
 
                 test_func = test_obj['func']
                 res = test_func(group1, group2, alternative=alternative)
@@ -507,6 +518,27 @@ class AggregateData:
                 )
 
         return results
+
+    @staticmethod
+    def _paired_values(df1, df2, val, subject_col):
+        """Align 'val' of two groups on subject; drop incomplete pairs."""
+        def by_subject(df):
+            if subject_col in df.index.names:
+                subjects = df.index.get_level_values(subject_col)
+            elif subject_col in df.columns:
+                subjects = df[subject_col].to_numpy()
+            else:
+                raise KeyError(f"Subject column '{subject_col}' not found in index or columns.")
+            series = pd.Series(df[val].to_numpy(), index=subjects)
+            if series.index.duplicated().any():
+                raise ValueError(
+                    f"Paired test needs one value per '{subject_col}' per group; "
+                    f"found duplicates for '{val}'."
+                )
+            return series
+
+        pairs = pd.concat([by_subject(df1), by_subject(df2)], axis=1, join='inner').dropna()
+        return pairs.iloc[:, 0], pairs.iloc[:, 1]
 
     @staticmethod
     def _bootstrap_ci(x, y, level=0.95, n_boot=2000, paired=False, method='bca'):
@@ -553,36 +585,40 @@ class AggregateData:
         """Save the current data to an Excel file."""
         if filename is None:
             filename = self.filename
-        filename = Path(filename).stem
+        # Drop the extension but keep the folder.
+        base = Path(filename).with_suffix('')
 
         # Supported save formats.
         filenames = {
-            'dill': Path(filename + '.dill'),
-            'excel': Path(filename + '.xlsx'),
-            'log': Path(filename + '.log'),
+            'dill': base.with_name(base.name + '.dill'),
+            'excel': base.with_name(base.name + '.xlsx'),
+            'log': base.with_name(base.name + '.log'),
         }
         if save not in list(filenames.keys()) + ['all']:
             raise ValueError(f"Unsupported save format '{save}'. Supported formats are: {list(filenames.keys())} and 'all'.")
 
         # Check for existing files. If save='all', check if any of the files exist.
-        check_overwrite = (save == 'all' and any(Path(f).exists() for f in filenames.values())) or (filenames[save].exists())
+        if save == 'all':
+            check_overwrite = any(f.exists() for f in filenames.values())
+        else:
+            check_overwrite = filenames[save].exists()
         if check_overwrite:
             if overwrite is False:
                 raise FileExistsError(f"One or more output files already exist. Use 'overwrite=True' to overwrite.")
-            elif overwrite is True and 'onedrive' in str(filename).lower():
+            elif overwrite is True and 'onedrive' in str(base.resolve()).lower():
                 # The file on OneDrive is the master copy - do not overwrite.
                 raise ValueError("Overwriting files in OneDrive is not supported. Delete the files first or save elsewhere.")
 
         if 'dill' in save or save == 'all':
             with open(filenames['dill'], 'wb') as dill_file:
                 dill.dump(self, dill_file)
-            self.add_operation(name="save", params={"filename": filename + '.dill'})
+            self.add_operation(name="save", params={"filename": str(filenames['dill'])})
 
         if 'excel' in save or save == 'all':
             with pd.ExcelWriter(filenames['excel'], engine="openpyxl") as writer:
                 self._data.to_excel(writer, sheet_name='MND.Aggregate')
                 self._info.to_excel(writer, sheet_name='MND.Aggregate.Key')
-                self.add_operation(name="save", params={"filename": filename + '.xlsx'})
+                self.add_operation(name="save", params={"filename": str(filenames['excel'])})
 
         if 'log' in save or save == 'all':
             self._save_operations_log(filenames['log'])
