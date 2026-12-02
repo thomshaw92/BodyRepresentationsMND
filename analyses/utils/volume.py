@@ -39,7 +39,8 @@ def _correct_single_img(img, alpha=0.05, method='fdr_bh', mask_data=None):
 
     NaN voxels and voxels outside the mask are excluded from the
     correction. NaN voxels stay NaN; voxels outside the mask are set to
-    ``0``.
+    ``1`` so they are never significant, even if the saved map is
+    thresholded without the mask.
 
     Parameters
     ----------
@@ -78,7 +79,8 @@ def _correct_single_img(img, alpha=0.05, method='fdr_bh', mask_data=None):
 
     corr = new.reshape(data.shape)
     if mask_data is not None:
-        corr[np.invert(mask_data)] = 0.0  # set values otuside of the mask to 0s
+        # p = 1 outside the mask: never significant, even without the mask.
+        corr[np.invert(mask_data)] = 1.0
 
     return nib.Nifti1Image(corr, affine=img.affine)
 
