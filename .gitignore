@@ -1,6 +1,13 @@
-Script/Data
+# Stimulus data, saved next to each task script
 *Data/
-Fingertip-tapping/*txt
+BehaviouralTasks/FingertipTapping/*.csv
+BehaviouralTasks/FingertipTapping/*.txt
 *old_not_using*
-Fingertip-tapping/*csv
+
+# Editor, macOS and Python clutter
 .vscode/
+.DS_Store
+__pycache__/
+
+# Project Hub card: updated by handovers, never committed
+/hub.json
