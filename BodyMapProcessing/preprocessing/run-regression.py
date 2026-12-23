@@ -1,3 +1,4 @@
+import glob
 import os
 from pathlib import Path
 from collections import defaultdict
@@ -171,24 +172,45 @@ def save_config(json_path, config):
         json.dump(config, f)
 
 
-def run_glm(config, sub, ses):
+def find_runs(config, sub, ses):
+    """
+    Return the `{run}` part of the name of each of the session's BOLD
+    files (e.g., `_run-1` or `_dir-AP_run-1`), since the labels differ
+    between studies.
+    """
+    pattern = str(Path(config['data_path']) / config['epi_path'])
+    before, after = pattern.format(sub=sub, ses=ses, run='*').split('*')
+    runs = [path[len(before):-len(after)] for path in sorted(glob.glob(f'{before}*{after}'))]
+    if not runs:
+        raise FileNotFoundError(f'No BOLD file matches {before}*{after}')
+    return runs
+
+
+def run_glm(config, sub, ses, run, events_shift=0.0):
     """
     Run GLM with motion censoring, motion regressors, and nuisance
     regressors (CSF & WM PCs). All contrasts will be saved into one 4D
     image and stat types will be saved in different files.
+
+    `events_shift` (seconds) is added to every event onset.
     """
-    epi_path = Path(config['data_path']) / Path(config['epi_path'].format(sub=sub, ses=ses))
-    events_path = Path(config['data_path']) / Path(config['events_path'].format(sub=sub, ses=ses))
-    confounds_path = Path(config['data_path']) / Path(config['confounds_path'].format(sub=sub, ses=ses))
+    # Saved with the results.
+    config = {**config, 'events_shift': events_shift}
+    epi_path = Path(config['data_path']) / Path(config['epi_path'].format(sub=sub, ses=ses, run=run))
+    events_path = Path(config['data_path']) / Path(config['events_path'].format(sub=sub, ses=ses, run=run))
+    confounds_path = Path(config['data_path']) / Path(config['confounds_path'].format(sub=sub, ses=ses, run=run))
         
     img = nilearn.image.load_img(epi_path)
     # Timepoints in seconds from the start.
+    with open(str(epi_path).replace('.nii.gz', '.json')) as f:
+        config['TR'] = json.load(f)['RepetitionTime']
     timepoints = np.arange(img.shape[-1]) * config['TR']
     
     events = pd.read_csv(events_path, delimiter='\t')
     # Exclude any rest events.
     nonrest_idx = np.invert(events['trial_type'].str.contains('rest'))
     events = events.loc[nonrest_idx, :]
+    events = events.assign(onset=events['onset'] + events_shift)
 
     # Nuisance regressors.
     confounds_df = pd.read_csv(confounds_path, delimiter='\t')
@@ -215,7 +237,7 @@ def run_glm(config, sub, ses):
     if config['mask_atlas']:
         mask = get_roi_mask(atlas=config['mask_atlas'], regions=config['mask_regions'], img=img)
     elif 'epi_brainmask_path' in config:
-        mask_path = Path(config['data_path']) / Path(config['epi_brainmask_path'].format(sub=sub, ses=ses))
+        mask_path = Path(config['data_path']) / Path(config['epi_brainmask_path'].format(sub=sub, ses=ses, run=run))
         mask = nilearn.image.load_img(mask_path)
         # Not changing the header like this BREAKS the GLM. You have
         # been warned.
@@ -250,9 +272,10 @@ def run_glm(config, sub, ses):
     for stat_type, stat_values in stats.items():
         # Allow setting completely custom path if it is an absolute
         # path.
-        filename = config['results_path'].format(sub=sub, ses=ses, stat_type=stat_type)
+        filename = config['results_path'].format(sub=sub, ses=ses, run=run, stat_type=stat_type)
         if not filename.startswith('/'):
             filename = str(Path(config['data_path']) / filename)
+        Path(filename).parent.mkdir(parents=True, exist_ok=True)
 
         # All contrasts will be packaged into one file. Separate files
         # will be made for different stat types (e.g., one file for
@@ -267,8 +290,9 @@ if __name__ == '__main__':
     parser.add_argument("-c", "--config", help="Path to the config JSON file.")
     parser.add_argument("--sub", help="Subject number")
     parser.add_argument("--ses", help="Session number")
+    parser.add_argument("--events-shift", type=float, default=0.0, help="Seconds to add to every event onset.")
     args = parser.parse_args()
 
     config = load_config(args.config)
-    glm = run_glm(config, args.sub, args.ses)
-        
+    for run in find_runs(config, args.sub, args.ses):
+        run_glm(config, args.sub, args.ses, run, events_shift=args.events_shift)

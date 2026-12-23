@@ -12,9 +12,18 @@ Surface reconstruction, fMRIPrep and first-level model:
 |---|---|
 | `run-long-fastsurfer.sh` | Longitudinal FastSurfer reconstruction across a subject's sessions |
 | `run-fastsurfer.sh` | Single-session FastSurfer reconstruction |
-| `run-fmriprep.sh` | fMRIPrep with the FastSurfer output as its FreeSurfer subjects directory, output in MNI152NLin2009cAsym |
-| `run-regression.py` | First-level GLM in nilearn on the fMRIPrep output; contrasts, motion censoring, smoothing and masking are set in `regress_config_mask.json` or `regress_config_nomask.json` |
+| `run-fmriprep.sh` | fMRIPrep with the FastSurfer output as its FreeSurfer subjects directory, output in MNI152NLin2009cAsym. `--sdc` sets the distortion correction: `syn` (default, fieldmap-less), `fmap` (reverse phase-encode scans) or `none` |
+| `run-regression.py` | First-level GLM in nilearn on the fMRIPrep output; contrasts, motion censoring, smoothing and masking are set in `regress_config_mask.json` or `regress_config_nomask.json`, which read the folders from `TMP_DATA_DIR` (BIDS), `FMRIPREP_DIR` and `TMP_OUTPUT_DIR` |
 | `atlas.py` | Adds Glasser 2016 and HMAT 2006 atlas fetchers to `nilearn.datasets`; imported by `run-regression.py` |
+
+Running a whole dataset on a Slurm cluster:
+
+| Script | What it does |
+|---|---|
+| `make-job-lists.py` | Writes the lists of subjects and sessions for each stage, and the sessions with a problem |
+| `array.sbatch` | Runs one stage (`fastsurfer`, `fmriprep` or `glm`) for one line of a list. Skips finished work, and fails unless every expected output is there and the fMRIPrep report names the distortion correction asked for |
+| `sdc-sensitivity.py` | Compares two distortion corrections in the sessions with a reverse phase-encode scan |
+| `test_preprocessing.py` | Checks these scripts on synthetic data |
 
 FreeSurfer `recon-all-clinical` and AFNI:
 
@@ -28,6 +37,34 @@ FreeSurfer `recon-all-clinical` and AFNI:
 | `run-afni-pipeline.sh` | `afni_proc.py` preprocessing |
 | `run-ants-registration.sh` | ANTs SyN registration to the MNI template |
 | `extract-mni-template.sh` | Extracts that MNI template from the AFNI atlas distribution |
+
+### Running a whole dataset
+
+`PROJECT` holds `bids/` (the dataset) and `fastsurfer/` (`fastsurfer-latest.sif` and the FreeSurfer
+`license.txt`). Outputs go to `PROJECT/derivatives/`. Submit from inside `preprocessing/`, and run
+one line of each stage first to size `RESOURCES` (account, partition, CPUs, memory and time).
+
+```bash
+python test_preprocessing.py
+python make-job-lists.py PROJECT/bids PROJECT/lists
+
+sbatch --array=1-$(wc -l < PROJECT/lists/fastsurfer.tsv) RESOURCES array.sbatch fastsurfer PROJECT PROJECT/lists/fastsurfer.tsv
+sbatch --array=1-$(wc -l < PROJECT/lists/sessions.tsv) RESOURCES array.sbatch fmriprep PROJECT PROJECT/lists/sessions.tsv
+sbatch --array=1-$(wc -l < PROJECT/lists/glm.tsv) RESOURCES array.sbatch glm PROJECT PROJECT/lists/glm.tsv
+```
+
+`glm-held.tsv` lists sessions whose event timing has to be checked first. To shift their onsets, submit the
+`glm` stage on that list with `EVENTS_SHIFT` set (seconds).
+
+fMRIPrep copies `fsaverage` into the FastSurfer output folder on its first run, so let one session
+finish before starting the rest.
+
+To compare distortion corrections, run the `fmriprep` and `glm` stages again on `sdc.tsv` with the
+arm at the end (`fmap`, `none`), after the main run (`syn`) of those sessions has finished. Then:
+
+```bash
+python sdc-sensitivity.py PROJECT PROJECT/lists/sdc.tsv PROJECT/syn-fmap.csv syn fmap
+```
 
 ## analyses/
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Parse arguments.
-PARSED=$(getopt --options "" --long sub:,sess:,session:,data-dir:,fs-dir:,output-dir:,dry-run,n-threads:,fmriprep-version:,fs-license: --name "$0" -- "$@")
+PARSED=$(getopt --options "" --long sub:,sess:,session:,data-dir:,fs-dir:,output-dir:,dry-run,n-threads:,fmriprep-version:,fs-license:,sdc:,work-dir: --name "$0" -- "$@")
 # Terminate script if failed to parse arguments properly.
 if [[ $? -ne 0 ]]; then
     echo "Error parsing options" >&2
@@ -23,6 +23,13 @@ FMRIPREP_VERSION="25.2.3"
 NTHREADS=`nproc`
 FS_LICENSE_FILE="./license.txt"
 FS_DIR=""
+WORK_DIR=""
+# Susceptibility distortion correction:
+#   syn:  fieldmap-less (SyN) in every session, ignoring any fieldmaps.
+#   fmap: from the reverse phase-encode scans in fmap/. Fails to correct
+#         sessions without them.
+#   none: no correction.
+SDC="syn"
 
 # Extract values from arguments. `--` indicates the end of arguments.
 while true; do
@@ -47,6 +54,14 @@ while true; do
 			OUTPUT_DIR="$2"
 			shift 2
 			;;
+        --sdc)
+            SDC="$2"
+            shift 2
+            ;;
+        --work-dir)
+            WORK_DIR="$2"
+            shift 2
+            ;;
         --dry-run)
             DRYRUN=true
             shift
@@ -87,6 +102,52 @@ if [[ -z "$SUB" || -z "$SESSION" ]]; then
     echo "Error: Both --sub and --sess/--session are required"
     exit 1
 fi
+if [[ -z "$WORK_DIR" ]]; then
+    WORK_DIR="$OUTPUT_DIR/$SUB/$SESSION/wrk-dir"
+fi
+
+# fMRIPrep keeps only the last of repeated --ignore or --force options, so each
+# is given once with all of its values.
+case "$SDC" in
+    syn)  SDC_ARGS=( --ignore fieldmaps slicetiming --use-syn-sdc warn --force bbr syn-sdc ) ;;
+    fmap) SDC_ARGS=( --ignore slicetiming --force bbr ) ;;
+    none) SDC_ARGS=( --ignore fieldmaps slicetiming --force bbr ) ;;
+    *)
+        echo "Error: --sdc must be syn, fmap or none, not $SDC"
+        exit 1
+        ;;
+esac
+
+# FMRIPREP does not like 'sub-' and 'ses-' prefixes.
+fmriprep_cmd=(
+    fmriprep --skip_bids_validation
+             --participant-label "${SUB#sub-}"
+             --session-label "${SESSION#ses-}"
+             --subject-anatomical-reference unbiased
+             "${SDC_ARGS[@]}"
+             --output-spaces MNI152NLin2009cAsym
+             --medial-surface-nan
+             --skull-strip-fixed-seed
+             --skull-strip-template OASIS30ANTs
+             --random-seed 12345
+             --bold2anat-dof 12
+             --fs-license-file "$FS_LICENSE_FILE"
+             -w "$WORK_DIR"
+             --write-graph
+             --notrack
+             --aggregate-session-reports 1
+             --fs-subjects-dir "$FS_DIR"
+             --fs-no-resume
+             --nthreads "$NTHREADS"
+             "$DATA_DIR"
+             "$OUTPUT_DIR"
+             participant
+)
+
+if [ "$DRYRUN" = true ]; then
+    echo "${fmriprep_cmd[@]}"
+    exit 0
+fi
 
 MODULES=( "fmriprep/$FMRIPREP_VERSION" )
 for mod in "${MODULES[@]}"; do
@@ -105,62 +166,5 @@ done
 export SINGULARITYENV_SUBJECTS_DIR=""
 export APPTAINERENV_SUBJECTS_DIR=""
 
-# FMRIPREP does not like 'sub-' and 'ses-' prefixes.
-subno="${SUB#sub-}"
-sesno="${SESSION#ses-}"
-if [ "$DRYRUN" = true ]; then
-    fmriprep_cmd="
-    fmriprep --skip_bids_validation
-             --participant-label $subno
-             --session-label $sesno
-             --subject-anatomical-reference unbiased
-             --ignore fieldmaps slicetiming
-             --output-spaces MNI152NLin2009cAsym
-             --force bbr
-             --medial-surface-nan
-             --skull-strip-fixed-seed
-             --skull-strip-template OASIS30ANTs
-             --random-seed 12345
-             --bold2anat-dof 12
-             --use-syn-sdc warn
-             --force syn-sdc
-             --fs-license-file $FS_LICENSE_FILE
-             -w $OUTPUT_DIR/$SUB/$SESSION/wrk-dir
-             --write-graph
-             --notrack
-             --aggregate-session-reports 1
-             --fs-subjects-dir $FS_DIR
-             --fs-no-resume
-             --nthreads $NTHREADS
-             $DATA_DIR
-             $OUTPUT_DIR
-             participant
-    "
-    echo "$fmriprep_cmd"
-else
-    fmriprep --skip_bids_validation \
-             --participant-label $subno \
-             --session-label $sesno \
-             --subject-anatomical-reference unbiased \
-             --ignore fieldmaps slicetiming \
-             --output-spaces MNI152NLin2009cAsym \
-             --force bbr \
-             --medial-surface-nan \
-             --skull-strip-fixed-seed \
-             --skull-strip-template OASIS30ANTs \
-             --random-seed 12345 \
-             --bold2anat-dof 12 \
-             --use-syn-sdc warn \
-             --force syn-sdc \
-             --fs-license-file $FS_LICENSE_FILE \
-             -w $OUTPUT_DIR/$SUB/$SESSION/wrk-dir \
-             --write-graph \
-             --notrack \
-             --aggregate-session-reports 1 \
-             --fs-subjects-dir $FS_DIR \
-             --fs-no-resume \
-             --nthreads $NTHREADS \
-             $DATA_DIR \
-             $OUTPUT_DIR \
-             participant
-fi
+mkdir -p "$OUTPUT_DIR" "$WORK_DIR"
+"${fmriprep_cmd[@]}"
