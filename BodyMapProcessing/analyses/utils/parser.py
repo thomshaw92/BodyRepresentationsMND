@@ -10,7 +10,6 @@ from functools import wraps, partial
 from scipy import stats
 from statsmodels.stats.multitest import multipletests
 
-import pdb
 
 TESTS = {
     'parametric': {

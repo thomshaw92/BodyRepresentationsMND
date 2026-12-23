@@ -176,17 +176,20 @@ for SUBJECT_DIR in "$DATA_DIR"/mri/bids/sub-*; do
 
         # Run processing but make sure that any errors are recorded in the
         # log file.
+        # cleanup.sh deletes everything not on the keep list in
+        # --data-dir/$SUB/$SESSION, so it must point at the outputs, never at
+        # the BIDS input.
         if [ "$DRYRUN" = true ]; then
             ./run-recon-all-clinical.sh --data-dir $DATA_DIR/mri/bids --output-dir $OUTPUT_DIR/output --sub $SUB --session $SESSION --n-threads $NTHREADS --freesurfer-version $FREESURFER_VERSION --dry-run
             ./run-suma.sh --data-dir $DATA_DIR/mri/bids --output-dir $OUTPUT_DIR/output --sub $SUB --session $SESSION --afni-version $AFNI_VERSION --dry-run
-            ./cleanup.sh --data-dir $DATA_DIR/mri/bids --output-dir $OUTPUT_DIR/output --sub $SUB --session $SESSION --keep-files $KEEP_FILES_FILE --dry-run
+            ./cleanup.sh --data-dir $OUTPUT_DIR/output --sub $SUB --session $SESSION --keep-files $KEEP_FILES_FILE --dry-run
         else
             log "Freesurfer"
             ./run-recon-all-clinical.sh --data-dir $DATA_DIR/mri/bids --output-dir $OUTPUT_DIR/output --sub $SUB --session $SESSION --n-threads $NTHREADS --freesurfer-version $FREESURFER_VERSION >> $LOG_FILE 2>&1
             log "SUMA"
             ./run-suma.sh --data-dir $DATA_DIR/mri/bids --output-dir $OUTPUT_DIR/output --sub $SUB --session $SESSION --afni-version $AFNI_VERSION >> $LOG_FILE 2>&1
             log "Cleanup"
-            ./cleanup.sh --data-dir $DATA_DIR/mri/bids --output-dir $OUTPUT_DIR/output --sub $SUB --session $SESSION --keep-files $KEEP_FILES_FILE >> $LOG_FILE 2>&1
+            ./cleanup.sh --data-dir $OUTPUT_DIR/output --sub $SUB --session $SESSION --keep-files $KEEP_FILES_FILE >> $LOG_FILE 2>&1
         fi
 
         if [ $? -ne 0 ]; then
