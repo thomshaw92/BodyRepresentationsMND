@@ -1,7 +1,7 @@
 #!/bin/bash
 
-# Parse arguments.
-PARSED=$(getopt --options "" --long sub:,sess:,sessions:,data-dir:,output-dir:,fast-dir:,dry-run,n-threads: --name "$0" -- "$@")
+# Parse arguments. Any after `--` are passed on to FastSurfer.
+PARSED=$(getopt --options "" --long sub:,sess:,sessions:,data-dir:,output-dir:,fast-dir:,tid:,dry-run,n-threads: --name "$0" -- "$@")
 # Terminate script if failed to parse arguments properly.
 if [[ $? -ne 0 ]]; then
     echo "Error parsing options" >&2
@@ -13,6 +13,9 @@ eval set -- "$PARSED"
 
 SUB=""
 SESSIONS=()
+# Name of the template folder. Set it when a subject's sessions are processed in
+# separate groups (e.g., one per scanner).
+TEMPLATE_ID=""
 DATA_DIR="."
 FAST_DIR=""
 OUTPUT_DIR=""
@@ -33,6 +36,10 @@ while true; do
             ;;
         --data-dir)
             DATA_DIR="$2"
+            shift 2
+            ;;
+        --tid)
+            TEMPLATE_ID="$2"
             shift 2
             ;;
         --fast-dir)
@@ -67,13 +74,16 @@ if [[ -z "$FAST_DIR" ]]; then
     FAST_DIR="${DATA_DIR}/fastsurfer"
 fi
 if [[ -z "$OUTPUT_DIR" ]]; then
-    OUTPUT_DIR="${DATA_DIR}/fastsurfer/output"
+    OUTPUT_DIR="${DATA_DIR}/derivatives/long-fastsurfer/output"
 fi
 
 # Check that required arguments are present. If not terminate the script.
 if [[ -z "$SUB" || -z "$SESSIONS" ]]; then
     echo "Error: Both --sub and --sess/--sessions are required"
     exit 1
+fi
+if [[ -z "$TEMPLATE_ID" ]]; then
+    TEMPLATE_ID="$SUB"
 fi
 
 # The within-container mount point is defined here so that it can be
@@ -82,7 +92,13 @@ inside_data_dir="/data"
 images=()
 ses_ids=()
 for ses in "${SESSIONS[@]}"; do
-    images+=("$inside_data_dir/$SUB/$ses/anat/${SUB}_${ses}_acq-UNIDEN_run-1_T1w.nii.gz")
+    # The acq- and run- labels differ between studies.
+    found=("$DATA_DIR/$SUB/$ses/anat/${SUB}_${ses}"_*T1w.nii.gz)
+    if [[ ${#found[@]} -ne 1 || ! -f "${found[0]}" ]]; then
+        echo "Error: expected one T1w image for $SUB $ses"
+        exit 1
+    fi
+    images+=("$inside_data_dir/$SUB/$ses/anat/$(basename "${found[0]}")")
     ses_ids+=("${SUB}_${ses}")
 done
 
@@ -96,15 +112,16 @@ if [ "$DRYRUN" = true ]; then
                      $FAST_DIR/fastsurfer-latest.sif
                      /fastsurfer/long_fastsurfer.sh
                      --fs_license /fs/license.txt
-                     --tid $SUB
+                     --tid $TEMPLATE_ID
                      --t1s ${images[@]}
                      --tpids ${ses_ids[@]}
                      --sd /output
                      --3T
-                     --threads $NTHREADS
+                     --threads $NTHREADS $*
     "
     echo "$SING_COMMAND"
 else
+    mkdir -p "$OUTPUT_DIR"
     singularity exec --nv --no-mount home,cwd -e        \
                      -B $DATA_DIR:$inside_data_dir      \
                      -B $FAST_DIR:/fs                   \
@@ -113,10 +130,10 @@ else
                      $FAST_DIR/fastsurfer-latest.sif    \
                      /fastsurfer/long_fastsurfer.sh     \
                      --fs_license /fs/license.txt       \
-                     --tid $SUB                         \
+                     --tid $TEMPLATE_ID                 \
                      --t1s "${images[@]}"               \
                      --tpids "${ses_ids[@]}"            \
                      --sd /output                       \
                      --3T                               \
-                     --threads $NTHREADS
+                     --threads $NTHREADS "$@"
 fi
