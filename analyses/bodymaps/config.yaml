@@ -86,7 +86,14 @@ steps:
   - name: thresholding
     function: volume.threshold_images
     inputs: {img: z_score, thresh_img: p_corrected, mask_img: brain_mask}
-    params: {alpha: 0.05, thresh_val: 999}
+    params:
+      alpha: 0.05
+      thresh_val: 999
+      # A voxel of e.g. LAvsOthers also has to survive in LA (each
+      # thresholded on its own), so it is not kept only because the
+      # other conditions are below baseline.
+      required_contrasts: {LAvsOthers: LA, LFvsOthers: LF, LHvsOthers: LH, LPvsOthers: LP,
+                           RAvsOthers: RA, RFvsOthers: RF, RHvsOthers: RH}
     output: thresholded
 
   # Kept in memory; add `save:` to keep the per-contrast ROI maps.
