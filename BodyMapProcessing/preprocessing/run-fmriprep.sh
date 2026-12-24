@@ -18,7 +18,10 @@ OUTPUT_DIR=""
 DRYRUN=false
 # A bug was introduced in 25.1.0 that stretched data out of FoV of EPI. It was
 # fixed in 25.2.0. Be careful when using any version between those two.
-FMRIPREP_VERSION="25.2.3"
+# Versions before 25.2.8 put the BOLD in the wrong place if FreeSurfer's T1 is
+# not exactly on the session's T1w, as after longitudinal FastSurfer
+# (https://github.com/nipreps/fmriprep/pull/3731).
+FMRIPREP_VERSION="25.2.8"
 # Use the max amount of available threads as the default value.
 NTHREADS=`nproc`
 FS_LICENSE_FILE="./license.txt"

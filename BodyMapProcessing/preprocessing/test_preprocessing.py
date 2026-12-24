@@ -111,7 +111,7 @@ def test_sensitivity(tmp):
 
 STUBS = {
     'nproc': 'echo 1',
-    'module': 'echo fmriprep/25.2.3',
+    'module': 'echo fmriprep/25.2.8',
     'singularity': '''
         echo "$@" > "$TMP/log"; [[ -z "${BROKEN:-}" ]] || exit 0
         surf="$TMP/derivatives/long-fastsurfer/output/sub-1_ses-1/surf"; mkdir -p "$surf"
