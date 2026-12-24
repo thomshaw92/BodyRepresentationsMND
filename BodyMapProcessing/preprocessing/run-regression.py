@@ -17,6 +17,10 @@ from nilearn.glm import threshold_stats_img
 # This will also add custom atlas fetchers to nilearn.datasets.
 import atlas
 
+# The 3T events files have other names for the arm and mouth conditions.
+EVENT_NAMES = {'left_elbow': 'left_arm', 'right_elbow': 'right_arm', 'tongue': 'lips'}
+
+
 def get_motion_censor(confounds_df, fd_threshold=None, dvars_threshold=None):
     """
     Generate motion censoring columns in fmriprep format based on fd
@@ -210,7 +214,8 @@ def run_glm(config, sub, ses, run, events_shift=0.0):
     # Exclude any rest events.
     nonrest_idx = np.invert(events['trial_type'].str.contains('rest'))
     events = events.loc[nonrest_idx, :]
-    events = events.assign(onset=events['onset'] + events_shift)
+    config['renamed_events'] = {old: new for old, new in EVENT_NAMES.items() if old in set(events['trial_type'])}
+    events = events.assign(onset=events['onset'] + events_shift, trial_type=events['trial_type'].replace(EVENT_NAMES))
 
     # Nuisance regressors.
     confounds_df = pd.read_csv(confounds_path, delimiter='\t')

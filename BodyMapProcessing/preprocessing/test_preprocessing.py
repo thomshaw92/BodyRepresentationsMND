@@ -86,6 +86,13 @@ def test_glm(tmp):
         peak[shift] = z.max()
     assert peak[-4] > peak[0]
 
+    # The names in the 3T events files give the same result.
+    path = tmp / f'bids/{name}_events.tsv'
+    path.write_text(path.read_text().replace('_arm', '_elbow').replace('lips', 'tongue'))
+    regression.run_glm(config, 'sub-1', 'ses-1', run, events_shift=-4)
+    assert (nib.load(f'{out}.nii.gz').get_fdata()[..., saved['volume_labels'].index('RHvsOthers')] == z).all()
+    assert len(json.loads(Path(f'{out}.json').read_text())['config']['renamed_events']) == 3
+
 
 def test_sensitivity(tmp):
     """Recovers a 4 mm offset between arms, and none between identical ones."""
