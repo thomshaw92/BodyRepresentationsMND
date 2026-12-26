@@ -64,7 +64,7 @@ runs() {
 }
 
 missing_fmriprep() {
-    local run file method
+    local run file method cost
     case "${ARM%%-*}" in
         syn)  method='FLB' ;;
         fmap) method='PEB/PEPOLAR' ;;
@@ -82,6 +82,12 @@ missing_fmriprep() {
         # only in the report.
         grep -qs "distortion correction: $method" "$FMRIPREP_DIR/$SUB"/{,"$SES"/}figures/"${run}_desc-summary_bold.html" ||
             echo "$run: the report does not say 'distortion correction: $method'"
+        # bbregister's cost says how well the BOLD fits the cortex: 0 is perfect, 1 is
+        # no match.
+        cost="$(sed -n 's/.*"FinalCost": *\([0-9.]*\).*/\1/p' \
+            "$FMRIPREP_DIR/$SUB/$SES/func/${run}_from-boldref_to-T1w"*_xfm.json 2>/dev/null)"
+        awk -v cost="${cost:-1}" 'BEGIN { exit !(cost < 0.55) }' ||
+            echo "$run: the BOLD may be in the wrong place on the T1w (bbregister cost ${cost:-not found}, limit 0.55)"
     done
 }
 
@@ -101,6 +107,11 @@ if [[ "$STAGE" != fastsurfer ]]; then
     [[ -n "$SES" ]] || fail "no session on line $SLURM_ARRAY_TASK_ID of $LIST"
 fi
 case "$STAGE" in fastsurfer|fmriprep|glm) ;; *) fail "unknown stage $STAGE" ;; esac
+
+if [[ "$STAGE" == glm ]]; then
+    MISSING="$(missing_fmriprep)"
+    [[ -z "$MISSING" ]] || fail "fMRIPrep has to finish this session first:"$'\n'"$MISSING"
+fi
 
 if [[ -z "$("missing_$STAGE")" ]]; then
     echo "Already complete: $STAGE $ARM, line $SLURM_ARRAY_TASK_ID"

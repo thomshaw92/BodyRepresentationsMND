@@ -121,6 +121,11 @@ case "$SDC" in
         ;;
 esac
 
+# The GLM uses five CSF and five WM components. By default fMRIPrep saves only as
+# many as explain half of the variance, which can be fewer than five.
+# The BOLD is placed on the T1w from the scanner coordinates. By default fMRIPrep
+# starts with the centre of one on the centre of the other, which can be too far
+# off for a BOLD that covers only part of the head.
 # FMRIPREP does not like 'sub-' and 'ses-' prefixes.
 fmriprep_cmd=(
     fmriprep --skip_bids_validation
@@ -133,7 +138,9 @@ fmriprep_cmd=(
              --skull-strip-fixed-seed
              --skull-strip-template OASIS30ANTs
              --random-seed 12345
+             --bold2anat-init header
              --bold2anat-dof 12
+             --return-all-components
              --fs-license-file "$FS_LICENSE_FILE"
              -w "$WORK_DIR"
              --write-graph

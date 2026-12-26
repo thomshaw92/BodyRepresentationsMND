@@ -123,14 +123,15 @@ STUBS = {
         echo "$@" > "$TMP/log"; [[ -z "${BROKEN:-}" ]] || exit 0
         surf="$TMP/derivatives/long-fastsurfer/output/sub-1_ses-1/surf"; mkdir -p "$surf"
         for s in white pial inflated sphere.reg thickness sulc curv; do echo x | tee "$surf/lh.$s" > "$surf/rh.$s"; done''',
-    # Reports the correction its options ask for, or none if BROKEN.
+    # Reports the correction its options ask for and a good fit to the T1w, or no correction and a bad fit if BROKEN.
     'fmriprep': '''
         echo "$@" > "$TMP/log"; out="${@: -2:1}/sub-1"; run=sub-1_ses-1_task-bodyloc_run-1
         case "$*" in *syn-sdc*) m=FLB;; *"ignore fieldmaps"*) m=None;; *) m=PEB/PEPOLAR;; esac
-        [[ -z "${BROKEN:-}" ]] || m=None
+        cost=0.2; [[ -z "${BROKEN:-}" ]] || { m=None; cost=0.8; }
         mkdir -p "$out/ses-1/func" "$out/figures"
         for f in space-MNI152NLin2009cAsym_desc-{preproc_bold,brain_mask}.nii.gz desc-confounds_timeseries.tsv; do
             echo x > "$out/ses-1/func/${run}_$f"; done
+        echo "{\\"FinalCost\\": $cost, \\"Sources\\": []}" > "$out/ses-1/func/${run}_from-boldref_to-T1w_mode-image_desc-coreg_xfm.json"
         echo "distortion correction: $m" > "$out/figures/${run}_desc-summary_bold.html"''',
 }
 
@@ -139,7 +140,8 @@ def test_array(tmp):
     """The array script against stand-ins for FastSurfer and fMRIPrep."""
     add_session(tmp / 'bids', 'sub-1', 'ses-1', t1ws=['_rec-B1corr'])
     write(tmp / 'fastsurfer.tsv', 'sub-1\tsub-1_7T\tses-1\t0.75\n')
-    write(tmp / 'fmriprep.tsv', 'sub-1\tses-1\n')
+    for stage in ('fmriprep', 'glm'):
+        write(tmp / f'{stage}.tsv', 'sub-1\tses-1\n')
     for name, body in STUBS.items():
         write(tmp / 'bin' / name, f'#!/bin/bash\n{body}\n')
         (tmp / 'bin' / name).chmod(0o755)
@@ -157,17 +159,22 @@ def test_array(tmp):
     code, text, log = run('fastsurfer')
     assert code == 0 and '/data/sub-1/ses-1/anat/sub-1_ses-1_rec-B1corr_T1w.nii.gz' in log and '--vox_size 0.75' in log, (text, log)
     assert run('fastsurfer')[::2] == (0, '')  # already complete
-    # Nor may SyN that fell back to no correction.
+    # Nor may SyN that fell back to no correction, or a BOLD in the wrong place, and the GLM must not use them.
     code, text, _ = run('fmriprep', BROKEN='1')
-    assert code == 1 and "does not say 'distortion correction: FLB'" in text, text
+    assert code == 1 and "does not say 'distortion correction: FLB'" in text and 'cost 0.8' in text, text
+    code, text, _ = run('glm', PYTHON='true')
+    assert code == 1 and 'fMRIPrep has to finish' in text and 'cost 0.8' in text, text
     for arm, options in (('syn', '--ignore fieldmaps slicetiming --use-syn-sdc warn --force bbr syn-sdc'),
                          ('syn-rep', '--ignore fieldmaps slicetiming --use-syn-sdc warn --force bbr syn-sdc'),
                          ('fmap', '--ignore slicetiming --force bbr --output'),
                          ('none', '--ignore fieldmaps slicetiming --force bbr --output')):
         code, text, log = run('fmriprep', arm)
         assert code == 0 and options in log and log.count('--force') == 1, (text, log)
+        assert '--return-all-components' in log and '--bold2anat-init header' in log, log
         assert (tmp / 'derivatives' / ('fmriprep' if arm == 'syn' else f'fmriprep-{arm}')).is_dir()
     assert run('fmriprep', 'topup')[0] == 1
+    code, text, _ = run('glm', PYTHON='true')  # now fMRIPrep has finished, but this GLM leaves no maps
+    assert code == 1 and 'fMRIPrep has to finish' not in text and 'desc-z_score-unmasked_stats' in text, text
 
 
 if __name__ == '__main__':
