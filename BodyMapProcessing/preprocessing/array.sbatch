@@ -58,8 +58,7 @@ runs() {
     local bold
     for bold in "$BIDS/$SUB/$SES/func/${SUB}_${SES}"_task-bodyloc*_bold.nii.gz; do
         [[ -e "$bold" && "$bold" != *_part-phase* ]] || continue
-        bold="$(basename "$bold" _bold.nii.gz)"
-        echo "${bold/_part-mag/}"
+        basename "$bold" _bold.nii.gz
     done
 }
 
@@ -83,9 +82,9 @@ missing_fmriprep() {
         grep -qs "distortion correction: $method" "$FMRIPREP_DIR/$SUB"/{,"$SES"/}figures/"${run}_desc-summary_bold.html" ||
             echo "$run: the report does not say 'distortion correction: $method'"
         # bbregister's cost says how well the BOLD fits the cortex: 0 is perfect, 1 is
-        # no match.
+        # no match. fMRIPrep leaves _part-mag out of the names of the transforms.
         cost="$(sed -n 's/.*"FinalCost": *\([0-9.]*\).*/\1/p' \
-            "$FMRIPREP_DIR/$SUB/$SES/func/${run}_from-boldref_to-T1w"*_xfm.json 2>/dev/null)"
+            "$FMRIPREP_DIR/$SUB/$SES/func/${run/_part-mag/}_from-boldref_to-T1w"*_xfm.json 2>/dev/null)"
         awk -v cost="${cost:-1}" 'BEGIN { exit !(cost < 0.55) }' ||
             echo "$run: the BOLD may be in the wrong place on the T1w (bbregister cost ${cost:-not found}, limit 0.55)"
     done
@@ -127,9 +126,10 @@ case "$STAGE" in
         ;;
     fmriprep)
         WORK="$PROJECT/work/fmriprep-$ARM/${SUB}_$SES"
-        "$CODE/run-fmriprep.sh" --sub "$SUB" --session "$SES" --sdc "${ARM%%-*}" \
-            --data-dir "$BIDS" --fs-dir "$FS_DIR" --output-dir "$FMRIPREP_DIR" --work-dir "$WORK" \
-            --fs-license "$PROJECT/fastsurfer/license.txt" --n-threads "$CPUS"
+        PREP=( "$CODE/run-fmriprep.sh" --sub "$SUB" --session "$SES" --sdc "${ARM%%-*}"
+            --data-dir "$BIDS" --fs-dir "$FS_DIR" --output-dir "$FMRIPREP_DIR" --work-dir "$WORK"
+            --fs-license "$PROJECT/fastsurfer/license.txt" --n-threads "$CPUS" )
+        "${PREP[@]}"
         ;;
     glm)
         TMP_DATA_DIR="$BIDS" FMRIPREP_DIR="$FMRIPREP_DIR" TMP_OUTPUT_DIR="$GLM_DIR" \
@@ -140,6 +140,14 @@ esac
 STATUS=$?
 
 MISSING="$("missing_$STAGE")"
+# If the head moved a lot after the T1w, the scanner coordinates are too far off.
+if [[ "$STAGE" == fmriprep && $STATUS -eq 0 && "$MISSING" == *"wrong place"* ]]; then
+    echo "$MISSING"
+    echo "Trying again with fMRIPrep's own start"
+    "${PREP[@]}" -- --bold2anat-init auto
+    STATUS=$?
+    MISSING="$(missing_fmriprep)"
+fi
 [[ -z "$MISSING" ]] || fail "exit code $STATUS, and these outputs are missing:"$'\n'"$MISSING"
 [[ $STATUS -eq 0 ]] || fail "every output is there but the exit code is $STATUS"
 

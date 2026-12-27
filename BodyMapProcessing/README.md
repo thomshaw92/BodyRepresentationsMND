@@ -11,8 +11,9 @@ Surface reconstruction, fMRIPrep and first-level model:
 | Script | What it does |
 |---|---|
 | `run-long-fastsurfer.sh` | Longitudinal FastSurfer reconstruction across a subject's sessions |
+| `count-outside-mask.py` | Replaces `count_outside_mask.py` of FastSurfer 2.6.1, and first removes corpus callosum labels outside the brain mask. `run-long-fastsurfer.sh` mounts it into the container |
 | `run-fastsurfer.sh` | Single-session FastSurfer reconstruction |
-| `run-fmriprep.sh` | fMRIPrep with the FastSurfer output as its FreeSurfer subjects directory, output in MNI152NLin2009cAsym. BOLD-to-T1w registration starts from the scanner coordinates (`--bold2anat-init header`). `--sdc` sets the distortion correction: `syn` (default, fieldmap-less), `fmap` (reverse phase-encode scans) or `none` |
+| `run-fmriprep.sh` | fMRIPrep with the FastSurfer output as its FreeSurfer subjects directory, output in MNI152NLin2009cAsym. BOLD-to-T1w registration starts from the scanner coordinates (`--bold2anat-init header`). `--sdc` sets the distortion correction: `syn` (default, fieldmap-less), `fmap` (reverse phase-encode scans) or `none`. Arguments after `--` go to fMRIPrep |
 | `run-regression.py` | First-level GLM in nilearn on the fMRIPrep output; contrasts, motion censoring, smoothing and masking are set in `regress_config_mask.json` or `regress_config_nomask.json`, which read the folders from `TMP_DATA_DIR` (BIDS), `FMRIPREP_DIR` and `TMP_OUTPUT_DIR` |
 | `atlas.py` | Adds Glasser 2016 and HMAT 2006 atlas fetchers to `nilearn.datasets`; imported by `run-regression.py` |
 
@@ -21,7 +22,7 @@ Running a whole dataset on a Slurm cluster:
 | Script | What it does |
 |---|---|
 | `make-job-lists.py` | Writes the lists of subjects and sessions for each stage, and the sessions with a problem |
-| `array.sbatch` | Runs one stage (`fastsurfer`, `fmriprep` or `glm`) for one line of a list, and skips finished work. Fails if an output is missing, if the fMRIPrep report does not name the requested distortion correction, or if the `bbregister` cost is 0.55 or more. `glm` requires a session that passed `fmriprep` |
+| `array.sbatch` | Runs one stage (`fastsurfer`, `fmriprep` or `glm`) for one line of a list, and skips finished work. Fails if an output is missing, if the fMRIPrep report does not name the requested distortion correction, or if the `bbregister` cost is 0.55 or more, after a second `fmriprep` run with `--bold2anat-init auto`. `glm` requires a session that passed `fmriprep` |
 | `sdc-sensitivity.py` | Compares two distortion corrections in the sessions with a reverse phase-encode scan |
 | `test_preprocessing.py` | Checks these scripts on synthetic data |
 
@@ -53,7 +54,7 @@ sbatch --array=1-$(wc -l < PROJECT/lists/sessions.tsv) RESOURCES array.sbatch fm
 sbatch --array=1-$(wc -l < PROJECT/lists/glm.tsv) RESOURCES array.sbatch glm PROJECT PROJECT/lists/glm.tsv
 ```
 
-Run one `fmriprep` session before the rest: it copies `fsaverage` into the FastSurfer output folder.
+Submit each stage when the one before it has finished. Run one `fmriprep` session before the rest: it copies `fsaverage` into the FastSurfer output folder.
 
 `glm-held.tsv` lists the sessions with `rest_deadTRs` events. `EVENTS_SHIFT` (seconds) is added
 to every event onset in the `glm` stage.

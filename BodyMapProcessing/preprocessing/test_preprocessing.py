@@ -6,6 +6,7 @@ import importlib
 import json
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -34,9 +35,10 @@ def add_session(bids, sub, ses, field=7, voxel=.75, direction='j-', reverse=None
     for label in t1ws:
         image(folder / f'anat/{name}{label}_T1w', np.zeros((2, 2, 2)), {'MagneticFieldStrength': field}, np.diag([voxel] * 3 + [1]))
     bold = f'{name}_task-bodyloc{run}_bold'
-    image(folder / f'func/{bold}', np.zeros((2, 2, 2)), {'PhaseEncodingDirection': direction, 'MagneticFieldStrength': field})
+    for part in {bold, bold.replace('_part-mag', '_part-phase')}:
+        image(folder / f'func/{part}', np.zeros((2, 2, 2)), {'PhaseEncodingDirection': direction, 'MagneticFieldStrength': field})
     if events:
-        write(folder / f'func/{name}_task-bodyloc{run}_events.tsv', events)
+        write(folder / f'func/{name}_task-bodyloc{run}_events.tsv'.replace('_part-mag', ''), events)
     if reverse:
         image(folder / f'fmap/{name}_dir-PA_epi', np.zeros((2, 2, 2)),
               {'PhaseEncodingDirection': reverse, 'IntendedFor': [f'{ses}/func/{bold}.nii.gz']})
@@ -45,7 +47,7 @@ def add_session(bids, sub, ses, field=7, voxel=.75, direction='j-', reverse=None
 def test_job_lists(tmp):
     add_session(tmp, 'sub-1', 'ses-1', reverse='j')
     add_session(tmp, 'sub-1', 'ses-2', field=6.98, voxel=1, t1ws=['_rec-B1corr'], reverse='j-')
-    add_session(tmp, 'sub-1', 'ses-3', field=2.89, voxel=1, run='_dir-AP_run-1')
+    add_session(tmp, 'sub-1', 'ses-3', field=2.89, voxel=1, run='_dir-AP_run-1_part-mag')
     add_session(tmp, 'sub-2', 'ses-1', direction='i', reverse='j', events='rest_deadTRs')
     add_session(tmp, 'sub-3', 'ses-1', t1ws=['_run-1', '_run-2'])
     add_session(tmp, 'sub-4', 'ses-1', events=None)
@@ -60,7 +62,7 @@ def test_glm(tmp):
     """Finds the run's files and TR, and activation from events that are 4 s late."""
     regression = importlib.import_module('run-regression')
     parts = ('left_arm', 'left_foot', 'left_hand', 'lips', 'right_arm', 'right_foot', 'right_hand')
-    tr, run, rng = 1.1, '_dir-AP_run-1', np.random.default_rng(0)
+    tr, run, rng = 1.1, '_dir-AP_run-1_part-mag', np.random.default_rng(0)
     events = pd.DataFrame({'onset': 10 + np.arange(28) * 11., 'duration': 9.9, 'trial_type': parts * 4})
     design = make_first_level_design_matrix(np.arange(300) * tr, events, hrf_model='spm', drift_model=None)
     data = 100 + rng.normal(size=(6, 6, 6, 300))
@@ -70,7 +72,8 @@ def test_glm(tmp):
     image(tmp / f'fmriprep/{name}_{SPACE}_desc-brain_mask', np.ones((6, 6, 6)), {})
     noise = [f'{kind}_{axis}' for kind in ('trans', 'rot') for axis in 'xyz'] + [f'{t}_comp_cor_{i:02d}' for t in 'cw' for i in range(5)]
     pd.DataFrame(rng.normal(size=(300, 16)), columns=noise).to_csv(tmp / f'fmriprep/{name}_desc-confounds_timeseries.tsv', sep='\t')
-    write(tmp / f'bids/{name}_events.tsv', events.assign(onset=events['onset'] + 4).to_csv(sep='\t', index=False) + '0\t7.2\trest_deadTRs\n')
+    events_path = tmp / f'bids/{name}_events.tsv'.replace('_part-mag', '')
+    write(events_path, events.assign(onset=events['onset'] + 4).to_csv(sep='\t', index=False) + '0\t7.2\trest_deadTRs\n')
 
     os.environ.update(TMP_DATA_DIR=f'{tmp}/bids', FMRIPREP_DIR=f'{tmp}/fmriprep', TMP_OUTPUT_DIR=f'{tmp}/glm')
     config = {**regression.load_config(HERE / 'regress_config_nomask.json'), 'n_jobs': 1, 'smoothing_fwhm': None}
@@ -87,8 +90,7 @@ def test_glm(tmp):
     assert peak[-4] > peak[0]
 
     # The names in the 3T events files give the same result.
-    path = tmp / f'bids/{name}_events.tsv'
-    path.write_text(path.read_text().replace('_arm', '_elbow').replace('lips', 'tongue'))
+    events_path.write_text(events_path.read_text().replace('_arm', '_elbow').replace('lips', 'tongue'))
     regression.run_glm(config, 'sub-1', 'ses-1', run, events_shift=-4)
     assert (nib.load(f'{out}.nii.gz').get_fdata()[..., saved['volume_labels'].index('RHvsOthers')] == z).all()
     assert len(json.loads(Path(f'{out}.json').read_text())['config']['renamed_events']) == 3
@@ -116,6 +118,22 @@ def test_sensitivity(tmp):
     assert not sensitivity.compare(tmp, sessions, ['syn', 'syn-rep'])[['gm', 'y_shift', 'shift']].any(axis=None)
 
 
+def test_callosum(tmp):
+    """Only the callosum outside the mask goes, and any other label there is still counted."""
+    seg = np.zeros((9, 9, 9), np.uint8)
+    seg[2:6, 2:6, 2:6] = 2
+    mask = (seg > 0).astype(np.uint8)
+    seg[3, 3, 3:8] = 251  # two of the five are outside
+
+    for other in (0, 3):
+        seg[8, 8, :other] = 41
+        for name, data in (('seg', seg), ('mask', mask)):
+            nib.save(nib.MGHImage(data, np.eye(4)), tmp / f'{name}.mgz')
+        said = subprocess.check_output([sys.executable, HERE / 'count-outside-mask.py', tmp / 'seg.mgz', tmp / 'mask.mgz'], text=True)
+        assert int(said) == other, said
+        assert (np.asanyarray(nib.load(tmp / 'seg.mgz').dataobj) == np.where((seg == 251) & (mask == 0), 0, seg)).all()
+
+
 STUBS = {
     'nproc': 'echo 1',
     'module': 'echo fmriprep/25.2.8',
@@ -124,14 +142,16 @@ STUBS = {
         surf="$TMP/derivatives/long-fastsurfer/output/sub-1_ses-1/surf"; mkdir -p "$surf"
         for s in white pial inflated sphere.reg thickness sulc curv; do echo x | tee "$surf/lh.$s" > "$surf/rh.$s"; done''',
     # Reports the correction its options ask for and a good fit to the T1w, or no correction and a bad fit if BROKEN.
+    # If the head MOVED, the fit is only good from fMRIPrep's own start. PART goes into every name, apart from the transform's.
     'fmriprep': '''
-        echo "$@" > "$TMP/log"; out="${@: -2:1}/sub-1"; run=sub-1_ses-1_task-bodyloc_run-1
+        echo "$@" > "$TMP/log"; out="${@: -2:1}/sub-1"; run=sub-1_ses-1_task-bodyloc_run-1${PART:-}
         case "$*" in *syn-sdc*) m=FLB;; *"ignore fieldmaps"*) m=None;; *) m=PEB/PEPOLAR;; esac
         cost=0.2; [[ -z "${BROKEN:-}" ]] || { m=None; cost=0.8; }
+        [[ -z "${MOVED:-}" || "$*" == *"--bold2anat-init auto"* ]] || cost=0.75
         mkdir -p "$out/ses-1/func" "$out/figures"
         for f in space-MNI152NLin2009cAsym_desc-{preproc_bold,brain_mask}.nii.gz desc-confounds_timeseries.tsv; do
             echo x > "$out/ses-1/func/${run}_$f"; done
-        echo "{\\"FinalCost\\": $cost, \\"Sources\\": []}" > "$out/ses-1/func/${run}_from-boldref_to-T1w_mode-image_desc-coreg_xfm.json"
+        echo "{\\"FinalCost\\": $cost, \\"Sources\\": []}" > "$out/ses-1/func/${run%_part-mag}_from-boldref_to-T1w_mode-image_desc-coreg_xfm.json"
         echo "distortion correction: $m" > "$out/figures/${run}_desc-summary_bold.html"''',
 }
 
@@ -158,6 +178,7 @@ def test_array(tmp):
     assert code == 1 and 'ses-1 lh.white' in text, text
     code, text, log = run('fastsurfer')
     assert code == 0 and '/data/sub-1/ses-1/anat/sub-1_ses-1_rec-B1corr_T1w.nii.gz' in log and '--vox_size 0.75' in log, (text, log)
+    assert f'-B {HERE}/count-outside-mask.py:/fastsurfer/recon_surf/count_outside_mask.py' in log, log
     assert run('fastsurfer')[::2] == (0, '')  # already complete
     # Nor may SyN that fell back to no correction, or a BOLD in the wrong place, and the GLM must not use them.
     code, text, _ = run('fmriprep', BROKEN='1')
@@ -173,12 +194,21 @@ def test_array(tmp):
         assert '--return-all-components' in log and '--bold2anat-init header' in log, log
         assert (tmp / 'derivatives' / ('fmriprep' if arm == 'syn' else f'fmriprep-{arm}')).is_dir()
     assert run('fmriprep', 'topup')[0] == 1
+    # A head that moved too far for the scanner coordinates gets a second run, and only then.
+    code, text, log = run('fmriprep', 'syn-moved', MOVED='1')
+    assert code == 0 and 'cost 0.75' in text and '--bold2anat-init auto' in log, (text, log)
     code, text, _ = run('glm', PYTHON='true')  # now fMRIPrep has finished, but this GLM leaves no maps
     assert code == 1 and 'fMRIPrep has to finish' not in text and 'desc-z_score-unmasked_stats' in text, text
+    # Magnitude and phase images.
+    for path in (tmp / 'bids/sub-1/ses-1/func').iterdir():
+        path.unlink()
+    add_session(tmp / 'bids', 'sub-1', 'ses-1', run='_run-1_part-mag', t1ws=())
+    code, text, _ = run('fmriprep', 'syn-part', PART='_part-mag')
+    assert code == 0, text
 
 
 if __name__ == '__main__':
-    for test in (test_job_lists, test_glm, test_sensitivity, test_array):
+    for test in (test_job_lists, test_glm, test_sensitivity, test_callosum, test_array):
         with tempfile.TemporaryDirectory() as folder:
             test(Path(folder))
         print(f'ok  {test.__name__}')

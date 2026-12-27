@@ -102,12 +102,16 @@ for ses in "${SESSIONS[@]}"; do
     ses_ids+=("${SUB}_${ses}")
 done
 
+# FastSurfer 2.6.1 can stop because of its own corpus callosum labels. See the file for the details.
+FIX="$(dirname "$(readlink -f "$0")")/count-outside-mask.py:/fastsurfer/recon_surf/count_outside_mask.py"
+
 if [ "$DRYRUN" = true ]; then
     SING_COMMAND="
     singularity exec --nv --no-mount home,cwd -e
                      -B $DATA_DIR:$inside_data_dir
                      -B $FAST_DIR:/fs
                      -B $OUTPUT_DIR:/output
+                     -B $FIX
                      --env SUBJECTS_DIR=""
                      $FAST_DIR/fastsurfer-latest.sif
                      /fastsurfer/long_fastsurfer.sh
@@ -126,6 +130,7 @@ else
                      -B $DATA_DIR:$inside_data_dir      \
                      -B $FAST_DIR:/fs                   \
                      -B $OUTPUT_DIR:/output             \
+                     -B "$FIX"                          \
                      --env SUBJECTS_DIR=""              \
                      $FAST_DIR/fastsurfer-latest.sif    \
                      /fastsurfer/long_fastsurfer.sh     \

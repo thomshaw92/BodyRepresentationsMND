@@ -201,7 +201,8 @@ def run_glm(config, sub, ses, run, events_shift=0.0):
     # Saved with the results.
     config = {**config, 'events_shift': events_shift}
     epi_path = Path(config['data_path']) / Path(config['epi_path'].format(sub=sub, ses=ses, run=run))
-    events_path = Path(config['data_path']) / Path(config['events_path'].format(sub=sub, ses=ses, run=run))
+    # The magnitude and phase images of a run share one events file.
+    events_path = Path(config['data_path']) / Path(config['events_path'].format(sub=sub, ses=ses, run=run.replace('_part-mag', '')))
     confounds_path = Path(config['data_path']) / Path(config['confounds_path'].format(sub=sub, ses=ses, run=run))
         
     img = nilearn.image.load_img(epi_path)

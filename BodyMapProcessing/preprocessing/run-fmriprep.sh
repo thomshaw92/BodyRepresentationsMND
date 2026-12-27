@@ -149,6 +149,7 @@ fmriprep_cmd=(
              --fs-subjects-dir "$FS_DIR"
              --fs-no-resume
              --nthreads "$NTHREADS"
+             "$@"
              "$DATA_DIR"
              "$OUTPUT_DIR"
              participant
