@@ -116,7 +116,8 @@ steps:
     function: volume.largest_components
     inputs: {img: wta}
     params:
-      n_components: {LAvsOthers: 1, LFvsOthers: 1, LHvsOthers: 1, LPvsOthers: 2,
+      # [left, right]: the number in each hemisphere.
+      n_components: {LAvsOthers: 1, LFvsOthers: 1, LHvsOthers: 1, LPvsOthers: [1, 1],
                      RAvsOthers: 1, RFvsOthers: 1, RHvsOthers: 1}
       # 1: voxels sharing a face (6-connectivity); 2: also an edge; 3: also a corner.
       connectivity: 1

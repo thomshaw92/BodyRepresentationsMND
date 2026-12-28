@@ -1238,7 +1238,9 @@ def largest_components(img, n_components, meta=None, output_path=None, connectiv
     n_components : dict
         Mapping of label name to the number of largest components to
         keep, e.g. ``{'LPvsOthers': 2, 'LHvsOthers': 1}``. ``0`` removes
-        the label entirely.
+        the label entirely. ``[left, right]`` instead of a number keeps
+        that many in each hemisphere, by the side of x = 0 that the
+        component's centre is on.
     meta : dict, optional
         Sidecar of ``img``. Required for in-memory images; loaded from
         disk for paths if not given.
@@ -1289,7 +1291,13 @@ def largest_components(img, n_components, meta=None, output_path=None, connectiv
         labelled, n_found = ndimage.label(mask, structure=structure)
         sizes = ndimage.sum_labels(mask, labelled, index=np.arange(1, n_found + 1))
         # Largest first; equal sizes keep the order they were found in.
-        keep = np.argsort(-sizes, kind='stable')[:n_keep] + 1
+        keep = np.argsort(-sizes, kind='stable') + 1
+        if isinstance(n_keep, int):
+            keep = keep[:n_keep]
+        else:
+            # x of each component's centre: negative in the left hemisphere.
+            x = np.array([img.affine[0] @ (*centre, 1) for centre in ndimage.center_of_mass(mask, labelled, keep)])
+            keep = np.concatenate([keep[x < 0][:n_keep[0]], keep[x >= 0][:n_keep[1]]])
         remove = mask & ~np.isin(labelled, keep)
         out[remove] = fill_value
         components[name] = {
